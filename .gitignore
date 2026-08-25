@@ -1,0 +1,40 @@
+# Course-provided material (not mine to redistribute)
+data/
+answerkey/
+README.pdf
+collaboration-disclosure.txt
+
+# Training artifacts
+logs/
+runs/
+*.pt
+*.pth
+results.json
+
+# Build / submission archives
+*.zip
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Environments
+venv/
+.venv/
+env/
+
+# Tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

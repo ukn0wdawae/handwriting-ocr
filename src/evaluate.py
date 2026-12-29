@@ -58,6 +58,10 @@ class PrecisionRecallInfo:
     def f1(self, cls: Optional[str] = None) -> float:
         p = self.precision(cls)
         r = self.recall(cls)
+        if np.isnan(p) or np.isnan(r):
+            return np.nan
+        if p + r == 0:
+            return 0.0
         return 2 * (p * r) / (p + r)
 
 
@@ -76,6 +80,11 @@ def match_detections_to_ground_truth(
     detections: list[Detection], ground_truth: list[Detection], threshold: float
 ) -> list[MatchResult]:
     """Match detections to ground truth."""
+    if not detections:
+        return [MatchResult(detection=None, ground_truth=gt, distance=None) for gt in ground_truth]
+    if not ground_truth:
+        return [MatchResult(detection=det, ground_truth=None, distance=None) for det in detections]
+
     matches = []
 
     # distances[i, j] is the distance between detections[i] and ground_truth[j]
@@ -214,7 +223,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     assert 0.0 < args.threshold < 1.0, "Distance threshold must be between 0 and 1"
-    assert 0.0 < args.confidence < 1.0, "Confidence threshold must be between 0 and 1"
+    assert (
+        args.confidence is None or 0.0 < args.confidence < 1.0
+    ), "Confidence threshold must be between 0 and 1"
 
     if args.annotations is None:
         args.annotations = args.image.with_suffix(".json")

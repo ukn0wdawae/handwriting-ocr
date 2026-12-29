@@ -68,10 +68,20 @@ class Detection:
 
 
 def numpy_to_torch(images: np.ndarray | list[np.ndarray]) -> torch.Tensor:
-    if not isinstance(images, list):
-        images = [images]
-    images = torch.from_numpy(images).permute(0, 3, 1, 2)
-    return images
+    if isinstance(images, list):
+        arr = np.stack([np.atleast_3d(im) for im in images], axis=0)
+    elif isinstance(images, np.ndarray):
+        if images.ndim == 2:
+            arr = np.atleast_3d(images)[None, ...]
+        elif images.ndim == 3:
+            arr = images[None, ...]
+        elif images.ndim == 4:
+            arr = images
+        else:
+            raise ValueError(f"Expected 2D, 3D, or 4D numpy array, got {images.ndim}D")
+    else:
+        raise TypeError(f"Expected np.ndarray or list[np.ndarray], got {type(images).__name__}")
+    return torch.from_numpy(arr).permute(0, 3, 1, 2)
 
 
 def torch_to_numpy(images: torch.Tensor) -> list[np.ndarray]:

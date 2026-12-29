@@ -5,10 +5,13 @@ README.pdf
 collaboration-disclosure.txt
 
 # Training artifacts
+.data_cache/
 logs/
 runs/
 *.pt
 *.pth
+!models/
+!models/*.pt
 results.json
 
 # Build / submission archives

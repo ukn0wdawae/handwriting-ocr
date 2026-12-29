@@ -7,7 +7,14 @@ import matplotlib.pyplot as plt
 import torch
 import torchvision
 from torchvision.datasets import EMNIST as EMNISTTransposed, MNIST
-from torchvision.transforms.v2 import Transform, ToImage, ToDtype, RandomRotation, Compose
+from torchvision.transforms.v2 import (
+    Compose,
+    InterpolationMode,
+    RandomAffine,
+    ToDtype,
+    ToImage,
+    Transform,
+)
 
 
 class EMNIST(EMNISTTransposed):
@@ -19,6 +26,7 @@ class EMNIST(EMNISTTransposed):
     EMNIST, since internally some parent classes use __class__.__name__ to
     create paths. So we're left matching the original class name while fixing the behavior.
     """
+
     def __getitem__(self, idx: int) -> tuple[Image.Image, int]:
         img, label = super().__getitem__(idx)
         return img.transpose(-1, -2), label
@@ -31,7 +39,16 @@ def get_transform(train: bool) -> Callable:
     operations: list[Transform] = [ToImage(), ToDtype(torch.float32, scale=True)]
 
     if train:
-        operations += [RandomRotation(15)]
+        operations += [
+            RandomAffine(
+                degrees=15,
+                translate=(0.08, 0.08),
+                scale=(0.82, 1.15),
+                shear=10,
+                interpolation=InterpolationMode.BILINEAR,
+                fill=0,
+            )
+        ]
 
     return Compose(operations)
 
@@ -41,21 +58,49 @@ def get_datasets(
 ) -> tuple[EMNIST, EMNIST]:
     """Return training and validation datasets for the named dataset."""
     if data_root is None:
-        data_root = Path(os.getenv("DATA_ROOT", "/local/sandbox/csci631/datasets/"))
+        env_root = os.getenv("DATA_ROOT")
+        sandbox_root = Path("/local/sandbox/csci631/datasets/")
+        if env_root:
+            data_root = Path(env_root)
+        elif sandbox_root.exists():
+            data_root = sandbox_root
+        else:
+            data_root = Path(__file__).resolve().parent.parent / ".data_cache"
+    else:
+        data_root = Path(data_root)
+
+    if not str(data_root).startswith("/local/sandbox"):
+        data_root.mkdir(parents=True, exist_ok=True)
+
+    can_download = os.access(data_root, os.W_OK) if data_root.exists() else True
+    download = kwargs.pop("download", can_download)
+
     if dataset_name == "mnist":
-        ds_train = MNIST(root=data_root / "mnist", train=True, transform=get_transform(True))
-        ds_val = MNIST(root=data_root / "mnist", train=False, transform=get_transform(False))
+        ds_train = MNIST(
+            root=data_root / "mnist",
+            train=True,
+            download=download,
+            transform=get_transform(True),
+        )
+        ds_val = MNIST(
+            root=data_root / "mnist",
+            train=False,
+            download=download,
+            transform=get_transform(False),
+        )
     elif dataset_name == "emnist":
         ds_train = EMNIST(
             root=data_root / "emnist",
             train=True,
             split="byclass",
+            download=download,
             transform=get_transform(True),
         )
         ds_val = EMNIST(
             root=data_root / "emnist",
             train=False,
             split="byclass",
+            download=download,
             transform=get_transform(False),
         )
     elif dataset_name == "emnist_merged":
@@ -63,12 +108,14 @@ def get_datasets(
             root=data_root / "emnist",
             train=True,
             split="bymerge",
+            download=download,
             transform=get_transform(True),
         )
         ds_val = EMNIST(
             root=data_root / "emnist",
             train=False,
             split="bymerge",
+            download=download,
             transform=get_transform(False),
         )
     elif dataset_name == "emnist_balanced":
@@ -76,12 +123,14 @@ def get_datasets(
             root=data_root / "emnist",
             train=True,
             split="balanced",
+            download=download,
             transform=get_transform(True),
         )
         ds_val = EMNIST(
             root=data_root / "emnist",
             train=False,
             split="balanced",
+            download=download,
             transform=get_transform(False),
         )
     else:

@@ -99,8 +99,11 @@ def train(
 
     # Initialize the optimizer, loss function, and learning rate scheduler
     loss_fn = nn.CrossEntropyLoss()
-    optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=5e-4)
-    scheduler = StepLR(optimizer, step_size=lr_decay_every, gamma=lr_decay_amt)
+    optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=1e-4)
+    step_size = (
+        lr_decay_every if isinstance(lr_decay_every, int) and lr_decay_every > 0 else num_epochs + 1
+    )
+    scheduler = StepLR(optimizer, step_size=step_size, gamma=lr_decay_amt)
     val_loss_stopper = EarlyStopper(patience=stopper_patience, mode="min")
     start_epoch, step, history = 0, 0, []
 
@@ -125,7 +128,7 @@ def train(
     ckpt_latest = log_dir / "checkpoint_latest.pt"
     ckpt_best = log_dir / "checkpoint_best.pt"
     if ckpt_latest.exists():
-        checkpoint = torch.load(ckpt_latest, map_location=device)
+        checkpoint = torch.load(ckpt_latest, map_location=device, weights_only=False)
         history = checkpoint["history"]
         model.load_state_dict(checkpoint["model_state_dict"])
         optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
@@ -146,6 +149,9 @@ def train(
 
         # Keep a record of the validation accuracy and loss
         history.append({"val_acc": val_acc, "val_loss": val_loss})
+        tqdm.write(
+            f"Epoch {_ep + 1}/{num_epochs} - val_loss: {val_loss:.4f}, val_acc: {val_acc:.4f}"
+        )
 
         # Save state to 'best' checkpoint if validation loss is the best so far
         if len(history) == 1 or val_loss <= min(h["val_loss"] for h in history):
@@ -194,8 +200,9 @@ if __name__ == "__main__":
     ]
 
     train_kwargs = {param: getattr(args, param) for param in hyperparameter_names}
-    run_name = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    args.log_dir = args.log_dir / run_name
+    if not (args.log_dir / "checkpoint_latest.pt").exists():
+        run_name = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        args.log_dir = args.log_dir / run_name
     args.log_dir.mkdir(parents=True, exist_ok=True)
 
     train_data, val_data = get_datasets(args.dataset)

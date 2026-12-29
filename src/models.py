@@ -1,3 +1,4 @@
+import torch
 import torch.nn as nn
 
 
@@ -90,7 +91,7 @@ class EMNISTConvNet(nn.Module):
             self.layers.append(nn.Linear(in_features, readout_width))
             self.layers.append(nn.ReLU())
             in_features = readout_width
-        self.layers.append(nn.Linear(readout_width, num_classes))
+        self.layers.append(nn.Linear(in_features, num_classes))
 
     def forward(self, x):
         for layer in self.layers:
@@ -116,7 +117,81 @@ class EMNISTConvNet(nn.Module):
             raise CannotParseModelName(str_name)
 
 
-EMNIST_MODELS = [EMNISTLogisticRegression, EMNISTMultiLayerPerceptron, EMNISTConvNet]
+class _ResidualStage(nn.Module):
+    """Residual conv stage: two 3x3 conv-bn blocks with a 1x1 shortcut, 2x2 pool, and dropout."""
+
+    def __init__(self, in_channels: int, out_channels: int, drop2d: float = 0.05) -> None:
+        super().__init__()
+        self.conv1 = nn.Conv2d(in_channels, out_channels, kernel_size=3, padding=1, bias=False)
+        self.bn1 = nn.BatchNorm2d(out_channels)
+        self.conv2 = nn.Conv2d(out_channels, out_channels, kernel_size=3, padding=1, bias=False)
+        self.bn2 = nn.BatchNorm2d(out_channels)
+        self.shortcut = nn.Sequential(
+            nn.Conv2d(in_channels, out_channels, kernel_size=1, bias=False),
+            nn.BatchNorm2d(out_channels),
+        )
+        self.relu = nn.ReLU(inplace=True)
+        self.pool = nn.MaxPool2d(kernel_size=2)
+        self.drop = nn.Dropout2d(p=drop2d) if drop2d > 0 else nn.Identity()
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = self.relu(self.bn1(self.conv1(x)))
+        out = self.bn2(self.conv2(out))
+        out = self.relu(out + self.shortcut(x))
+        return self.drop(self.pool(out))
+
+
+class EMNISTResConvNet(nn.Module):
+    """3-stage residual CNN for 28x28 character classification."""
+
+    def __init__(
+        self,
+        num_classes: int,
+        base_channels: int = 48,
+        dropout_pct: int = 25,
+    ) -> None:
+        super().__init__()
+        self.slug = f"rescnn_{base_channels}_{dropout_pct}"
+        dropout = dropout_pct / 100.0
+        drop2d = min(0.1, 0.2 * dropout)
+
+        self.features = nn.Sequential(
+            _ResidualStage(1, base_channels, drop2d=drop2d),
+            _ResidualStage(base_channels, 2 * base_channels, drop2d=drop2d),
+            _ResidualStage(2 * base_channels, 4 * base_channels, drop2d=drop2d),
+        )
+        self.head = nn.Sequential(
+            nn.Flatten(),
+            nn.Linear(4 * base_channels * 9, 256),
+            nn.BatchNorm1d(256),
+            nn.ReLU(inplace=True),
+            nn.Dropout(p=dropout),
+            nn.Linear(256, num_classes),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.head(self.features(x))
+
+    @staticmethod
+    def from_slug(str_name: str, num_classes: int) -> "EMNISTResConvNet":
+        parts = str_name.split("_")
+        if str_name.startswith("rescnn") and len(parts) == 3:
+            base_channels = int(parts[1])
+            dropout_pct = int(parts[2])
+            return EMNISTResConvNet(
+                num_classes=num_classes,
+                base_channels=base_channels,
+                dropout_pct=dropout_pct,
+            )
+        raise CannotParseModelName(str_name)
+
+
+EMNIST_MODELS = [
+    EMNISTLogisticRegression,
+    EMNISTMultiLayerPerceptron,
+    EMNISTConvNet,
+    EMNISTResConvNet,
+]
 
 
 def get_model(str_name: str, num_classes: int) -> nn.Module:
@@ -127,6 +202,7 @@ def get_model(str_name: str, num_classes: int) -> nn.Module:
         'mlp_128_2' creates a multi layer perceptron with a width of 128 and 1 hidden layer
         'cnn_32_5_128_2' creates a convnet with 5 conv layers of 32 features each followed by a
             MLP readout which has one 128-unit hidden layer.
+        'rescnn_48_25' creates a 3-stage residual CNN with 48 base channels and 25% head dropout.
     """
     for cls in EMNIST_MODELS:
         try:
